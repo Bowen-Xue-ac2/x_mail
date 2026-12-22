@@ -1,5 +1,7 @@
 # X_mail
 
+[X_WORK](https://github.com/Bowen-Xue-ac2/x_work) · 01 / Mail · Launch with `x_work mail` or `x_mail`.
+
 This fork adds a PowerShell-friendly inbox and a line-oriented, read-only prompt. Start `x_mail` for the full inbox, or `x_mail shell` for command history and Tab completion. Existing account and cache locations are preserved.
 
 ```powershell
