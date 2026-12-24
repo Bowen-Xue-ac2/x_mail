@@ -12,9 +12,9 @@ import (
 	"golang.org/x/term"
 )
 
-const shellUsage = "x_mail shell  ·  fetch [folder] [--cached] [--limit N] [--offset N]  ·  refresh [folder]  ·  exit"
+const shellUsage = "x_mail shell  ·  fetch [folder] [--cached] [--limit N] [--offset N]  ·  refresh [folder]  ·  todo UID [title]  ·  exit"
 
-// RunShell keeps the full-screen inbox separate from the read-only command loop.
+// RunShell keeps the mailbox and task commands separate from the inbox.
 // No configuration, daemon, or account is touched until a mailbox command runs.
 func RunShell(args []string) error {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
@@ -24,8 +24,14 @@ func RunShell(args []string) error {
 	if len(args) != 0 {
 		return errors.New("usage: x_mail shell")
 	}
+	session := &taskOutput{Writer: Out}
+	previous := Out
+	Out = session
+	defer func() { Out = previous }()
 	run := func(command string, args []string) error {
 		switch command {
+		case "todo":
+			return session.execute(args)
 		case "list":
 			return RunList(args)
 		case "fetch":
@@ -51,6 +57,9 @@ func RunShell(args []string) error {
 			}
 			return "", io.EOF
 		}, run, nil)
+	}
+	if os.Getenv("X_WORK_PLAIN") != "1" {
+		return session.interactive(run)
 	}
 	label := "x_mail > "
 	if _, plain := os.LookupEnv("NO_COLOR"); !plain && os.Getenv("TERM") != "dumb" {
@@ -80,7 +89,7 @@ func completeMailbox(line string, pos int, key rune) (string, int, bool) {
 		return "", 0, false
 	}
 	start := strings.LastIndexByte(line, ' ') + 1
-	choices := []string{"fetch", "list", "refresh", "help", "exit"}
+	choices := []string{"fetch", "list", "refresh", "todo", "help", "exit"}
 	if start > 0 {
 		choices = []string{"INBOX", "--from", "--json", "--help"}
 		if !strings.HasPrefix(line, "refresh ") {

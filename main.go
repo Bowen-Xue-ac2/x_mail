@@ -101,7 +101,8 @@ func main() {
 	// UI goroutine, rather than on the first email with images.
 	go view.PrimeImageDetection()
 
-	p := tea.NewProgram(initialModel)
+	ui := app.WithTodo(initialModel)
+	p := tea.NewProgram(ui)
 	if _, err := p.Run(); err != nil {
 		plugins.Close()
 		if errors.Is(err, tea.ErrProgramPanic) {
@@ -119,6 +120,9 @@ func main() {
 	plugins.Close()
 	config.FlushEmailBodyCache()
 	fetcher.CloseDebugFiles()
+	if err := app.ReturnToWork(ui); err != nil {
+		fmt.Fprintln(os.Stderr, "X_WORK 主页不可用")
+	}
 }
 
 func runSubcommand(args []string) {
@@ -127,6 +131,8 @@ func runSubcommand(args []string) {
 	}
 
 	switch args[1] {
+	case "work-feed":
+		cliutil.Exit(matchaCli.RunWorkFeed(args[2:]))
 	case "-h", "--help", "help":
 		printHelp()
 		cliutil.Exit(0)
@@ -230,6 +236,7 @@ func runMailSubcommand(args []string) {
 		"fetch":       matchaCli.RunFetch,
 		"refresh":     matchaCli.RunRefresh,
 		"shell":       matchaCli.RunShell,
+		"todo":        matchaCli.RunTodo,
 		"read":        matchaCli.RunRead,
 		"search":      matchaCli.RunSearch,
 		"archive":     runManage,

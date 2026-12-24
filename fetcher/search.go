@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/floatpane/matcha/backend"
 	"github.com/floatpane/matcha/config"
 )
@@ -30,8 +31,12 @@ func SearchMailbox(account *config.Account, folder string, query backend.SearchQ
 		return nil, err
 	}
 	defer func() { _ = c.Close() }()
+	return searchSession(&c, account, folder, query, false)
+}
 
-	if _, err := c.Select(folder, nil).Wait(); err != nil {
+func searchSession(client **imapclient.Client, account *config.Account, folder string, query backend.SearchQuery, readOnly bool) ([]Email, error) {
+	c := *client
+	if _, err := c.Select(folder, &imap.SelectOptions{ReadOnly: readOnly}).Wait(); err != nil {
 		return nil, err
 	}
 
@@ -66,7 +71,7 @@ func SearchMailbox(account *config.Account, folder string, query backend.SearchQ
 		uidSet.AddNum(uid)
 	}
 
-	msgs, err := fetchEnvelopes(&c, account, folder, uidSet, &imap.FetchOptions{
+	msgs, err := fetchEnvelopes(client, account, folder, uidSet, &imap.FetchOptions{
 		Envelope: true,
 		UID:      true,
 		Flags:    true,

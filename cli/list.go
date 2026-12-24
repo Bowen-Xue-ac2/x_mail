@@ -148,6 +148,9 @@ func (opts mailboxOptions) run(cfg *config.Config, account *config.Account, sync
 		if !opts.json {
 			fprintln(out, "X_mail  /  local cache  ·  use refresh to sync")
 		}
+		if s, ok := out.(*taskOutput); ok {
+			s.remember(page, account.ID, folder)
+		}
 		return writeEmails(out, page, opts.json)
 	}
 
@@ -160,5 +163,8 @@ func (opts mailboxOptions) run(cfg *config.Config, account *config.Account, sync
 		return fmt.Errorf("could not fetch emails: %w", err)
 	}
 
+	if s, ok := out.(*taskOutput); ok {
+		s.remember(emails, account.ID, folder)
+	}
 	return writeEmails(out, emails, opts.json)
 }

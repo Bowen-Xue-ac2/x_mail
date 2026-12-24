@@ -2,7 +2,15 @@
 
 [X_WORK](https://github.com/Bowen-Xue-ac2/x_work) · 01 / Mail · Launch with `x_work mail` or `x_mail`.
 
-This fork adds a PowerShell-friendly inbox and a line-oriented, read-only prompt. Start `x_mail` for the full inbox, or `x_mail shell` for command history and Tab completion. Existing account and cache locations are preserved.
+Start `x_mail` for the full inbox or `x_mail shell` for a prompt with history, completion and a persistent Todoist panel. Existing account and cache locations are preserved.
+
+## X_WORK β
+
+In the inbox or message reader press **Ctrl+T** to add the selected subject to Todoist. **F6** refreshes the panel. In the shell, run `fetch` and then `todo UID [custom title]`. `todo list`, `todo done T01`, `todo undo` and `todo sync` control the same account as `x_work todo`. Tagging shares the subject or chosen title with Todoist. The mail body and attachments stay out of the task.
+
+The Hub's 24-hour feed uses account-scoped mail envelopes and read flags. IMAP uses one connection per account and examines folders read-only. The home preview leaves read flags unchanged. `x_mail work-feed --summary` prints status and counts. Add `--cached` to avoid contacting the mail server.
+
+During local beta development, build with the Hub's `windows\build-beta.ps1` so the client uses the matching checked-out shared packages.
 
 ```powershell
 x_mail fetch --limit 10
