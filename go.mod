@@ -7,7 +7,7 @@ require (
 	charm.land/bubbletea/v2 v2.3.0
 	charm.land/lipgloss/v2 v2.1.1
 	git.sr.ht/~rockorager/go-jmap v0.5.3
-	github.com/Bowen-Xue-ac2/x_work v0.0.0-20261224130538-1191d31e94cf
+	github.com/Bowen-Xue-ac2/x_work v0.0.0-20261225011507-3cf6edcf6d48
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/PuerkitoBio/goquery v1.14.0
 	github.com/charmbracelet/colorprofile v0.4.3

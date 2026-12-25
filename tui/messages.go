@@ -752,8 +752,10 @@ type OpenEditorMsg struct{}
 
 // EditorFinishedMsg signals that the external editor has closed.
 type EditorFinishedMsg struct {
-	Body string
-	Err  error
+	DraftID, CopyID string
+	Saved           bool
+	Body            string
+	Err             error
 }
 
 // --- IDLE Messages ---

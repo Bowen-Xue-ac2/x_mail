@@ -170,6 +170,9 @@ func (m *mailHost) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, c
 	}
 	_, locked := m.base.current.(*tui.PasswordPrompt)
+	if !locked && m.rail.TaskInput(msg, m.width, m.height, nil) {
+		return m, nil
+	}
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = v.Width, v.Height
@@ -255,9 +258,12 @@ func (m *mailHost) View() tea.View {
 		return v
 	}
 	color := os.Getenv("NO_COLOR") == ""
+	if overlay, ok := m.rail.TaskView(m.width, m.height, color); ok {
+		return overlay
+	}
 	left, right := desk.Columns(m.width)
 	body := strings.Split(v.Content, "\n")
-	hint := "cd .. · cd home · F6 待办"
+	hint := "F8 详情 · F6 待办 · cd .."
 	if m.navigation != "" {
 		hint = "› " + m.navigation + "▏  Enter"
 	} else if m.posting {
@@ -285,5 +291,6 @@ func (m *mailHost) View() tea.View {
 		rows[i] = desk.Fit(text, left) + " " + desk.Paint(color, "38;5;239", "│") + " " + rows[i]
 	}
 	v.Content = strings.Join(rows, "\n")
+	v.MouseMode = tea.MouseModeCellMotion
 	return v
 }

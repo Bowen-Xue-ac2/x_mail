@@ -847,10 +847,14 @@ func (m *Model) startComposerHooks(composer *tui.Composer) {
 // before they remove their home directory.
 var backgroundWrites sync.WaitGroup
 
-func (m *Model) saveDraftOnQuit(composer *tui.Composer) {
+func (m *Model) saveDraftOnQuit(composer *tui.Composer) error {
 	if err := config.SaveDraft(composer.ToDraft()); err != nil {
 		log.Printf("Error saving draft on quit: %v", err)
+		m.quitting = false
+		m.quitAfterSend = false
+		return err
 	}
+	return nil
 }
 
 func (m *Model) deleteDraftAfterSend(draftID string) {
@@ -1419,7 +1423,9 @@ func (m *Model) requestQuit() tea.Cmd {
 		// stuck talking to the server): exit now, keeping what is being
 		// written (draft ids are stable, so this updates the same draft).
 		if composer := getCurrentComposer(m.current); composer != nil && composer.HasContent() {
-			m.saveDraftOnQuit(composer)
+			if err := m.saveDraftOnQuit(composer); err != nil {
+				return m.showErrorCmd("Draft save failed · message kept open")
+			}
 		}
 		return m.quitCmd()
 	}
@@ -1431,25 +1437,32 @@ func (m *Model) requestQuit() tea.Cmd {
 		m.sendNotice = "Finishing sending before quitting… (ctrl+c again to quit now)"
 		return tea.Tick(quitSendWait, func(time.Time) tea.Msg { return quitWaitExpiredMsg{gen: gen} })
 	}
-	m.saveUnsentDrafts()
+	if err := m.saveUnsentDrafts(); err != nil {
+		return m.showErrorCmd("Draft save failed · waiting for outgoing mail")
+	}
 	return m.quit()
 }
 
 // saveUnsentDrafts keeps emails that are still in flight as drafts.
-func (m *Model) saveUnsentDrafts() {
+func (m *Model) saveUnsentDrafts() error {
 	for id, composer := range m.sendsInFlight {
 		if composer != nil && composer.HasContent() {
-			m.saveDraftOnQuit(composer)
+			if err := m.saveDraftOnQuit(composer); err != nil {
+				return err
+			}
 		}
 		delete(m.sendsInFlight, id)
 	}
+	return nil
 }
 
 // quit saves the message being written, commits a delete/archive/move that
 // is still in its undo window, shuts the mail service down and quits.
 func (m *Model) quit() tea.Cmd {
 	if composer := getCurrentComposer(m.current); composer != nil && composer.HasContent() {
-		m.saveDraftOnQuit(composer)
+		if err := m.saveDraftOnQuit(composer); err != nil {
+			return m.showErrorCmd("Draft save failed · message kept open")
+		}
 	}
 	if m.pendingJobID != "" && m.pendingDraftID != "" {
 		// The email in its undo window is sent anyway once matcha is gone,
@@ -2862,15 +2875,20 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyclo
 		if composer == nil {
 			return m, nil
 		}
-		return m, m.handOverTerminal(editor.OpenExternalEditor(composer.GetBody()))
+		return m, m.handOverTerminal(editor.OpenExternalEditor(composer.ToDraft()))
 
 	case tui.EditorFinishedMsg:
 		if msg.Err != nil {
 			log.Printf("Editor error: %v", msg.Err)
 			return m, m.showErrorCmd(fmt.Sprintf("External editor failed: %v", msg.Err))
 		}
-		if composer := getCurrentComposer(m.current); composer != nil {
+		if composer := getCurrentComposer(m.current); composer != nil && (msg.DraftID == "" || composer.GetDraftID() == msg.DraftID) {
 			composer.SetBody(msg.Body)
+			if msg.Saved {
+				return m, m.showInfoCmd("Saved to local Drafts · " + msg.CopyID)
+			}
+		} else if msg.Saved {
+			return m, m.showInfoCmd("Original message saved to Drafts · " + msg.CopyID)
 		}
 		return m, nil
 
@@ -3005,7 +3023,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyclo
 		if !m.quitAfterSend || m.quitting || msg.gen != m.quitWaitGen {
 			return m, nil // the wait ended, or this timer belongs to an earlier one
 		}
-		m.saveUnsentDrafts()
+		if err := m.saveUnsentDrafts(); err != nil {
+			return m, m.showErrorCmd("Draft save failed · waiting for outgoing mail")
+		}
 		return m, m.quit()
 
 	case tui.EmailQueuedMsg:

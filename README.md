@@ -1,5 +1,7 @@
 # X_mail
 
+Use Ctrl+E in the composer to open your external editor. The default is Vim when neither `EDITOR` nor `VISUAL` is set. Saving and closing the editor updates local Drafts with the message headers and text. Sending remains a separate action. If the draft store is unavailable, use `x_work drafts` and `x_work drafts export ID mail.md` to recover the body.
+
 [X_WORK](https://github.com/Bowen-Xue-ac2/x_work) · 01 / Mail · Launch with `x_work mail` or `x_mail`.
 
 Start `x_mail` for the full inbox or `x_mail shell` for a prompt with history, completion and a persistent Todoist panel. Existing account and cache locations are preserved.
