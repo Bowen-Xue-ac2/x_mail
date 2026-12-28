@@ -79,20 +79,22 @@ func TestNeedsFullSync(t *testing.T) {
 	sel := &imap.SelectData{UIDValidity: 7, HighestModSeq: 120}
 	f := prev.Filter
 
-	if needsFullSync(prev, true, sel, true, f, now) {
+	if needsFullSync(prev, true, sel, f, now) {
 		t.Fatal("fresh state with CONDSTORE should sync incrementally")
 	}
+	if needsFullSync(prev, true, &imap.SelectData{UIDValidity: 7}, f, now) {
+		t.Fatal("without CONDSTORE, sync via UID and flags")
+	}
 	cases := map[string]func() bool{
-		"no state":         func() bool { return needsFullSync(prev, false, sel, true, f, now) },
-		"no CONDSTORE":     func() bool { return needsFullSync(prev, true, sel, false, f, now) },
-		"no HIGHESTMODSEQ": func() bool { return needsFullSync(prev, true, &imap.SelectData{UIDValidity: 7}, true, f, now) },
+		"missing UIDVALIDITY": func() bool { return needsFullSync(prev, true, &imap.SelectData{}, f, now) },
+		"no state":            func() bool { return needsFullSync(prev, false, sel, f, now) },
 		"UIDVALIDITY change": func() bool {
-			return needsFullSync(prev, true, &imap.SelectData{UIDValidity: 8, HighestModSeq: 120}, true, f, now)
+			return needsFullSync(prev, true, &imap.SelectData{UIDValidity: 8, HighestModSeq: 120}, f, now)
 		},
 		"filter change": func() bool {
-			return needsFullSync(prev, true, sel, true, syncFilter(&config.Account{Email: "a@x.com", CatchAll: true}), now)
+			return needsFullSync(prev, true, sel, syncFilter(&config.Account{Email: "a@x.com", CatchAll: true}), now)
 		},
-		"day since full": func() bool { return needsFullSync(prev, true, sel, true, f, now.Add(fullSyncInterval)) },
+		"day since full": func() bool { return needsFullSync(prev, true, sel, f, now.Add(fullSyncInterval)) },
 	}
 	for name, full := range cases {
 		if !full() {

@@ -220,10 +220,13 @@ type Inbox struct {
 	defaultThreaded    bool
 
 	// Visual mode state (Vim-style multi-select)
-	visualMode     bool              // Whether visual mode is active
-	visualAnchor   int               // Index where visual selection started
-	selectedUIDs   map[uint32]string // map[uid]accountID for selected emails
-	selectionOrder []uint32          // Ordered list of UIDs for display
+	visualMode       bool // Whether visual mode is active
+	pickIndividually bool // Space pins IDs while the cursor moves
+	anchorUID        uint32
+	pickAccount      string
+	visualAnchor     int               // Index where visual selection started
+	selectedUIDs     map[uint32]string // map[uid]accountID for selected emails
+	selectionOrder   []uint32          // Ordered list of UIDs for display
 
 	// dateFormat is the Go reference-time layout used for absolute dates
 	// older than a week. When empty, the built-in defaults apply.
@@ -975,6 +978,7 @@ func (m *Inbox) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.openSearchOverlay()
 		return m.searchOverlay.Init(), true
 	case m.toggleThreadedKey():
+		m.exitVisualMode()
 		m.toggleThreaded()
 		m.updateList()
 		return nil, true
@@ -986,17 +990,22 @@ func (m *Inbox) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case kb.Inbox.VisualMode:
 		m.toggleVisualMode()
 		return nil, true
+	case "space", " ":
+		return m.togglePickedEmail(), true
+	case "R", "shift+r":
+		if m.visualMode {
+			return m.reviewSelection(false), true
+		}
 	case kb.Global.Cancel:
+		if m.visualMode {
+			m.exitVisualMode()
+			return nil, true
+		}
 		if m.searchActive {
 			m.searchActive = false
 			m.searchQuery = ""
 			m.searchResults = nil
 			m.updateList()
-			return nil, true
-		}
-		if m.visualMode {
-			// Exit visual mode on cancel key
-			m.exitVisualMode()
 			return nil, true
 		}
 	case kb.Global.NavDown, keyDown, kb.Global.NavUp, "up":
@@ -1046,15 +1055,20 @@ func (m *Inbox) toggleVisualMode() {
 	}
 	m.visualMode = true
 	m.visualAnchor = m.list.Index()
-	if selectedItem, ok := m.list.SelectedItem().(item); ok {
+	if selectedItem, ok := m.list.SelectedItem().(item); ok && selectedItem.uid != 0 {
+		m.anchorUID, m.pickAccount = selectedItem.uid, selectedItem.accountID
 		m.selectedUIDs = map[uint32]string{selectedItem.uid: selectedItem.accountID}
 		m.selectionOrder = []uint32{selectedItem.uid}
+	} else {
+		m.exitVisualMode()
 	}
 }
 
 // exitVisualMode leaves visual mode and drops the emails it picked.
 func (m *Inbox) exitVisualMode() {
 	m.visualMode = false
+	m.pickIndividually = false
+	m.anchorUID, m.pickAccount = 0, ""
 	m.selectedUIDs = make(map[uint32]string)
 	m.selectionOrder = []uint32{}
 }
@@ -1064,8 +1078,8 @@ func (m *Inbox) isPicked(it item) bool {
 	if !m.visualMode {
 		return false
 	}
-	_, ok := m.selectedUIDs[it.uid]
-	return ok
+	account, ok := m.selectedUIDs[it.uid]
+	return ok && account == it.accountID
 }
 
 // selectTab shows the emails of account tab i, leaving visual mode.
@@ -1081,19 +1095,17 @@ func (m *Inbox) selectTab(i int) {
 // remove, letting the key reach the list.
 func (m *Inbox) removeSelected(archive bool) (tea.Cmd, bool) {
 	mailbox := m.mailbox
-	if m.visualMode && len(m.selectedUIDs) > 0 {
-		uids := make([]uint32, len(m.selectionOrder))
-		copy(uids, m.selectionOrder)
-		accountID := ""
-		for _, aid := range m.selectedUIDs {
-			accountID = aid // Get any account (all should be same in single-account selection)
-			break
+	if m.visualMode {
+		if !archive {
+			return m.reviewSelection(true), true
 		}
+		if m.pickAccount == "" || len(m.selectionOrder) == 0 {
+			return nil, true
+		}
+		uids := append([]uint32(nil), m.selectionOrder...)
+		accountID := m.pickAccount
 		m.exitVisualMode()
-		if archive {
-			return func() tea.Msg { return BatchArchiveEmailsMsg{UIDs: uids, AccountID: accountID, Mailbox: mailbox} }, true
-		}
-		return func() tea.Msg { return BatchDeleteEmailsMsg{UIDs: uids, AccountID: accountID, Mailbox: mailbox} }, true
+		return func() tea.Msg { return BatchArchiveEmailsMsg{UIDs: uids, AccountID: accountID, Mailbox: mailbox} }, true
 	}
 	selectedItem, ok := m.list.SelectedItem().(item)
 	if !ok || selectedItem.uid == 0 {
@@ -1373,10 +1385,23 @@ func (m *Inbox) setRead(uid uint32, accountID string, read bool) {
 
 // updateVisualSelection updates the selected UIDs based on anchor and current index
 func (m *Inbox) updateVisualSelection() {
-	if !m.visualMode {
+	if !m.visualMode || m.pickIndividually {
 		return
 	}
 
+	if m.anchorUID != 0 {
+		m.visualAnchor = -1
+		for i, it := range m.list.VisibleItems() {
+			if v, ok := it.(item); ok && v.uid == m.anchorUID && v.accountID == m.pickAccount {
+				m.visualAnchor = i
+				break
+			}
+		}
+		if m.visualAnchor < 0 {
+			m.exitVisualMode()
+			return
+		}
+	}
 	currentIdx := m.list.Index()
 	start := m.visualAnchor
 	end := currentIdx
@@ -1391,7 +1416,7 @@ func (m *Inbox) updateVisualSelection() {
 
 	// The anchor and the cursor index the rows on screen, not the mailbox (#1803).
 	items := m.list.VisibleItems()
-	firstAccountID := ""
+	firstAccountID := m.pickAccount
 	for i := start; i <= end && i < len(items); i++ {
 		if itm, ok := items[i].(item); ok {
 			if itm.uid == 0 {
@@ -1496,6 +1521,7 @@ func (m *Inbox) FinishRefresh(failed bool) {
 // SetFolderName sets a custom folder name for the inbox title.
 func (m *Inbox) SetFolderName(name string) {
 	if name != m.folderName {
+		m.exitVisualMode()
 		m.isRefreshing, m.syncFailed = false, false
 		m.lastSync = time.Time{}
 	}
@@ -1516,6 +1542,11 @@ func (m *Inbox) SetPluginKeyBindings(bindings []PluginKeyBinding) {
 
 // SetEmails updates all emails (used after fetch)
 func (m *Inbox) SetEmails(emails []fetcher.Email, accounts []config.Account) {
+	// Background mail can change row order. Keep the original IDs and
+	// stop extending a range through newly arrived messages.
+	if m.visualMode {
+		m.pickIndividually = true
+	}
 	m.accounts = accounts
 	m.allEmails = dedupeEmailsForAccounts(emails, accounts)
 	m.noMoreByAccount = make(map[string]bool)

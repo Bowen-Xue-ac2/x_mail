@@ -158,8 +158,12 @@ func SendEmailCmd(deps *Dependencies, msg tui.SendEmailMsg) tea.Cmd {
 		bcc := SplitEmails(msg.Bcc)
 
 		body := BuildSendBody(msg.Body, msg.Signature, msg.QuotedText)
-		body, images := ExtractInlineImages(body)
-		htmlBody := string(MarkdownToHTML([]byte(body)))
+		var images InlineImages
+		var htmlBody string
+		if !msg.PlainTextOnly {
+			body, images = ExtractInlineImages(body)
+			htmlBody = string(MarkdownToHTML([]byte(body)))
+		}
 
 		if HasFailedForwardedAttachments(msg.Forwarded) {
 			return tui.EmailResultMsg{Err: ErrForwardedAttachmentMissing}

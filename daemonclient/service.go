@@ -199,6 +199,12 @@ func (s *daemonService) isClosed() bool {
 // call executes fn against the current client. If the call fails with a
 // connection-level error, it attempts to reconnect once and retries.
 func (s *daemonService) call(fn func(*Client) error) error {
+	return s.callMode(true, fn)
+}
+
+// Before dispatch it is safe to reconnect. After handing off a non-idempotent
+// request, losing its response does not tell us whether it succeeded.
+func (s *daemonService) callMode(replay bool, fn func(*Client) error) error {
 	if s.isClosed() {
 		// The app may still flush a pending action after closing the service
 		// (an undo grace period that expires after leaving the inbox): use a
@@ -224,7 +230,7 @@ func (s *daemonService) call(fn func(*Client) error) error {
 		return nil
 	}
 
-	if !isConnError(err) {
+	if !replay || !isConnError(err) {
 		return err
 	}
 
@@ -457,7 +463,7 @@ func (s *daemonService) ArchiveEmails(accountID, folder string, uids []uint32) e
 }
 
 func (s *daemonService) MoveEmails(accountID string, uids []uint32, src, dst string) error {
-	return s.call(func(c *Client) error {
+	return s.callMode(false, func(c *Client) error {
 		return c.Call(daemonrpc.MethodMoveEmails, daemonrpc.MoveEmailsParams{
 			AccountID:    accountID,
 			UIDs:         uids,
@@ -491,7 +497,7 @@ func (s *daemonService) MarkUnread(accountID, folder string, uids []uint32) erro
 
 func (s *daemonService) QueueEmail(accountID string, to, cc, bcc []string, subject, body, htmlBody string, images map[string][]byte, attachments map[string][]byte, inReplyTo string, references []string, signSMIME, encryptSMIME, signPGP, encryptPGP bool, delaySeconds int, prebuiltRaw []byte) (string, error) {
 	var result daemonrpc.QueueEmailResult
-	err := s.call(func(c *Client) error {
+	err := s.callMode(false, func(c *Client) error {
 		return c.Call(daemonrpc.MethodQueueEmail, daemonrpc.QueueEmailParams{
 			Email: daemonrpc.SendEmailParams{
 				AccountID:    accountID,

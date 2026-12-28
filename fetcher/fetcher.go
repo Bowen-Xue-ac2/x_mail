@@ -483,6 +483,13 @@ func connectWithOptions(account *config.Account, extraOpts *imapclient.Options) 
 	}
 
 	// Authenticate using OAuth2 (XOAUTH2) or plain password
+	// The caller owns the connection only after successful authentication.
+	authenticated := false
+	defer func() {
+		if !authenticated {
+			_ = c.Close()
+		}
+	}()
 	if account.IsOAuth2() {
 		token, err := config.GetOAuth2Token(account.Email)
 		if err != nil {
@@ -494,7 +501,6 @@ func connectWithOptions(account *config.Account, extraOpts *imapclient.Options) 
 	} else {
 		password := account.ResolvePassword()
 		if password == "" {
-			c.Close() //nolint:errcheck,gosec
 			return nil, fmt.Errorf("no password available for %s: keyring or pass_cmd returned nothing (see https://docs.matcha.email/Features/PassCmd)", account.Email)
 		}
 		if err := c.Login(account.Email, password).Wait(); err != nil {
@@ -502,6 +508,7 @@ func connectWithOptions(account *config.Account, extraOpts *imapclient.Options) 
 		}
 	}
 
+	authenticated = true
 	return c, nil
 }
 
@@ -780,7 +787,9 @@ func FetchEmailBodyFromMailbox(account *config.Account, mailbox string, uid uint
 			err = fmt.Errorf("could not parse message %d: %v", uid, r)
 		}
 	}()
-	return fetchEmailBodyFromMailbox(account, mailbox, uid)
+	return readBodyOnceMore(func() (string, string, []Attachment, error) {
+		return fetchEmailBodyFromMailbox(account, mailbox, uid)
+	})
 }
 
 func fetchEmailBodyFromMailbox(account *config.Account, mailbox string, uid uint32) (string, string, []Attachment, error) { //nolint:gocyclo
@@ -803,7 +812,7 @@ func fetchEmailBodyFromMailbox(account *config.Account, mailbox string, uid uint
 	}
 	defer c.Close() //nolint:errcheck
 
-	if _, err := c.Select(mailbox, nil).Wait(); err != nil {
+	if _, err := c.Select(mailbox, &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
 		return "", "", nil, err
 	}
 
@@ -867,8 +876,16 @@ func fetchEmailBodyFromMailbox(account *config.Account, mailbox string, uid uint
 		return body, mimeType, nil, nil
 	}
 
-	if len(bsMsgs) == 0 || bsMsgs[0].BodyStructure == nil {
+	if len(bsMsgs) == 0 {
 		return "", "", nil, fmt.Errorf("no message or body structure found with UID %d", uid)
+	}
+	if bsMsgs[0].BodyStructure == nil {
+		raw, err := fetchWholeMessage()
+		if err != nil {
+			return "", "", nil, err
+		}
+		body, kind := parseRawMessage(raw)
+		return body, kind, nil, nil
 	}
 
 	msg := bsMsgs[0]
@@ -1403,18 +1420,35 @@ func fetchEmailBodyFromMailbox(account *config.Account, mailbox string, uid uint
 			return "", "", nil, err
 		}
 
-		if len(msgs) > 0 {
-			if buf := msgs[0].FindBodySection(section); buf != nil {
-				// Use the encoding from BodyStructure to decode
-				if decoded, err := decodeAttachmentData(buf, textPartEncoding); err == nil {
-					body = string(decoded)
-				} else {
-					body = string(buf)
-				}
+		if len(msgs) == 0 {
+			return "", "", nil, fmt.Errorf("message not found during body fetch")
+		}
+		if buf := msgs[0].FindBodySection(section); buf != nil {
+			if decoded, err := decodeAttachmentData(buf, textPartEncoding); err == nil {
+				body = string(decoded)
+			} else {
+				body = string(buf)
 			}
+		} else {
+			// A server that omits the requested MIME part may still serve
+			// the complete message through the existing read-only connection.
+			raw, err := fetchWholeMessage()
+			if err != nil {
+				return "", "", nil, err
+			}
+			body, bodyMIMEType = parseRawMessage(raw)
 		}
 	}
 
+	// Some multipart senders emit an empty HTML alternative with a valid
+	// plain-text part. Avoid repeatedly requesting the same empty part.
+	if strings.TrimSpace(body) == "" && htmlPartID != "" && plainPartID != "" {
+		if plain, err := fetchInlinePart(plainPartID, plainPartEncoding); err == nil {
+			body, bodyMIMEType = string(plain), mimeTextPlain
+		} else if retryRead(err) {
+			return "", "", nil, err
+		}
+	}
 	return body, bodyMIMEType, attachments, nil
 }
 

@@ -750,11 +750,12 @@ func TestItemDelegateKeepsSubjectWithinRowWidth(t *testing.T) {
 	longSubject := strings.Repeat("A", 180)
 	base := func(title, from string) item {
 		return item{
-			title:  title,
-			desc:   from,
-			uid:    7,
-			date:   when,
-			isRead: true,
+			title:     title,
+			desc:      from,
+			uid:       7,
+			accountID: "acct",
+			date:      when,
+			isRead:    true,
 		}
 	}
 

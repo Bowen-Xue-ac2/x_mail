@@ -38,6 +38,7 @@ type ViewEmailMsg struct {
 }
 
 type SendEmailMsg struct {
+	PlainTextOnly   bool // Never expand filesystem image links from quoted mail.
 	To              string
 	Cc              string // Cc recipient(s)
 	Bcc             string // Bcc recipient(s)
@@ -190,6 +191,7 @@ type EmailsFetchedMsg struct {
 type UpdatePreviewMsg struct {
 	UID       uint32
 	AccountID string
+	Folder    string
 }
 
 // ToggleSplitOrientationMsg requests switching the split pane orientation

@@ -339,6 +339,10 @@ func (m *FolderInbox) update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocycl
 			}
 			return m, m.switchFolder()
 		case kb.Global.Cancel:
+			if m.inbox.visualMode {
+				m.inbox.exitVisualMode()
+				return m, nil
+			}
 			// Close split preview if open
 			if m.previewPane != nil {
 				m.closeSplitPreview()
@@ -449,7 +453,7 @@ func (m *FolderInbox) update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocycl
 
 	case UpdatePreviewMsg:
 		// Stale update, ignore
-		if msg.UID == m.previewedUID && m.previewPane != nil {
+		if msg.UID == m.previewedUID && msg.AccountID == m.previewedAccountID && m.previewPane != nil {
 			return m, nil
 		}
 		m.previewedUID = msg.UID
@@ -459,7 +463,7 @@ func (m *FolderInbox) update(msg tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocycl
 
 	case PreviewBodyFetchedMsg:
 		// Stale fetch or no preview active
-		if msg.UID != m.previewedUID {
+		if msg.UID != m.previewedUID || msg.AccountID != m.previewedAccountID {
 			return m, nil
 		}
 		if msg.Err != nil {
@@ -523,6 +527,9 @@ func withFolderContext(cmd tea.Cmd, folder string) tea.Cmd {
 				Limit:      inner.Limit,
 			}
 		case RequestRefreshMsg:
+			inner.FolderName = folder
+			return inner
+		case InboxBatchMsg:
 			inner.FolderName = folder
 			return inner
 		case SearchRequestedMsg:

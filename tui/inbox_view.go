@@ -107,6 +107,9 @@ func (m *Inbox) listPanel() Panel {
 	if isUIVisible("status_bar") {
 		if total > 0 {
 			p.Footer = inboxCount(m.list.Index()+1) + "/" + inboxCount(total)
+			if m.width >= 40 && !m.visualMode {
+				p.Footer += "  Space select · v range"
+			}
 		}
 		if !m.isRefreshing && !m.loading {
 			switch {
@@ -608,6 +611,9 @@ func (m *Inbox) filterHints() []helpEntry {
 // keys the list's own go to it, so their hints are left out.
 func (m *Inbox) listHints(ctx inboxFooterContext) []helpEntry {
 	kb := config.Keybinds
+	if m.visualMode && !ctx.previewFocused {
+		return []helpEntry{helpItem("", "space", "toggle"), helpItem("", "R", "reply"), helpItem("", kbKey(kb.Inbox.Delete, "d"), "trash"), helpItem("", cancelKey(), "clear")}
+	}
 	entries := make([]helpEntry, 0, 9+len(m.pluginKeyBindings))
 	if !ctx.previewFocused {
 		if len(m.list.VisibleItems()) > 0 {

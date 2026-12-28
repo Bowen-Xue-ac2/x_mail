@@ -2,8 +2,6 @@ package fetcher
 
 import (
 	"cmp"
-	"errors"
-	"io"
 	"log"
 	"slices"
 	"time"
@@ -30,7 +28,8 @@ var syncNow = time.Now
 // fetch of every header (16 MB for a 44k-message Gmail INBOX) runs into
 // Gmail's IMAP bandwidth limit when it repeats, after which Gmail delays
 // every command by seconds. The full fetch now happens on the first sync,
-// when the folder's UIDVALIDITY changes, without CONDSTORE, and once a day.
+// when the folder's UIDVALIDITY changes, and once a day. Without CONDSTORE
+// a lightweight UID/FLAGS scan supplies both presence and read state.
 //
 // The result is also written to the folder's email cache and sync state.
 func SyncFolderEmails(account *config.Account, folder string) ([]Email, error) {
@@ -79,7 +78,8 @@ func SyncFolderEmails(account *config.Account, folder string) ([]Email, error) {
 // before writing either cache, using the same last successful snapshot.
 func retrySyncOnEOF(sync func() ([]Email, config.FolderSyncState, error)) ([]Email, config.FolderSyncState, error) {
 	emails, state, err := sync()
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+	if retryRead(err) {
+		time.Sleep(180 * time.Millisecond)
 		return sync()
 	}
 	return emails, state, err
@@ -94,9 +94,9 @@ func syncIMAPFolder(account *config.Account, mailbox string, known []Email, prev
 
 	caps := c.Caps()
 	condStore := caps.Has(imap.CapCondStore)
-	var selectOpts *imap.SelectOptions
+	selectOpts := &imap.SelectOptions{ReadOnly: true}
 	if condStore {
-		selectOpts = &imap.SelectOptions{CondStore: true}
+		selectOpts.CondStore = true
 	}
 	sel, err := c.Select(mailbox, selectOpts).Wait()
 	if err != nil {
@@ -111,7 +111,7 @@ func syncIMAPFolder(account *config.Account, mailbox string, known []Email, prev
 		FullAt:        prev.FullAt,
 	}
 
-	if needsFullSync(prev, hasPrev, sel, condStore, state.Filter, now) {
+	if needsFullSync(prev, hasPrev, sel, state.Filter, now) {
 		emails, skipped, err := fetchSelectedEmails(&c, account, mailbox, sel.NumMessages, 0, 0)
 		if err != nil {
 			return nil, config.FolderSyncState{}, err
@@ -121,18 +121,10 @@ func syncIMAPFolder(account *config.Account, mailbox string, known []Email, prev
 		return emails, state, nil
 	}
 
-	// Every UID in the folder: what is gone and what is new.
-	var searchOpts *imap.SearchOptions
-	if caps.Has(imap.CapESearch) {
-		searchOpts = &imap.SearchOptions{ReturnAll: true}
-	}
-	search, err := c.UIDSearch(&imap.SearchCriteria{}, searchOpts).Wait()
+	// Read flags before fetchEmailsByUID, which may replace the connection.
+	present, readFlags, err := folderInventory(c, sel, prev.HighestModSeq, condStore)
 	if err != nil {
 		return nil, config.FolderSyncState{}, err
-	}
-	present := make(map[uint32]struct{}, len(known))
-	for _, uid := range search.AllUIDs() {
-		present[uint32(uid)] = struct{}{}
 	}
 
 	// New mail is any UID not known yet, rather than UIDs past the last
@@ -155,16 +147,6 @@ func syncIMAPFolder(account *config.Account, mailbox string, known []Email, prev
 	}
 	slices.Sort(newUIDs)
 
-	// Read flags come first: fetchEmailsByUID may replace c with a
-	// connection that has no CONDSTORE select.
-	var readFlags map[uint32]bool
-	if sel.HighestModSeq > prev.HighestModSeq {
-		readFlags, err = fetchChangedReadFlags(c, prev.HighestModSeq)
-		if err != nil {
-			return nil, config.FolderSyncState{}, err
-		}
-	}
-
 	fresh, skipped, err := fetchEmailsByUID(&c, account, mailbox, newUIDs)
 	if err != nil {
 		return nil, config.FolderSyncState{}, err
@@ -183,13 +165,51 @@ func syncFilter(account *config.Account) string {
 	return determineFetchEmail(account)
 }
 
-func needsFullSync(prev config.FolderSyncState, hasPrev bool, sel *imap.SelectData, condStore bool, filter string, now time.Time) bool {
+func needsFullSync(prev config.FolderSyncState, hasPrev bool, sel *imap.SelectData, filter string, now time.Time) bool {
 	return !hasPrev ||
-		!condStore ||
-		sel.HighestModSeq == 0 ||
+		sel.UIDValidity == 0 ||
 		prev.UIDValidity != sel.UIDValidity ||
 		prev.Filter != filter ||
 		now.Sub(prev.FullAt) >= fullSyncInterval
+}
+
+func folderInventory(c *imapclient.Client, sel *imap.SelectData, previous uint64, condStore bool) (map[uint32]struct{}, map[uint32]bool, error) {
+	present := make(map[uint32]struct{})
+	var flags map[uint32]bool
+	var err error
+	if !condStore || previous == 0 || sel.HighestModSeq == 0 || sel.HighestModSeq < previous {
+		// ChangedSince=0 omits the extension on the wire. Unlike a sequence
+		// number, a UID stays tied to a message across deletions.
+		flags, err = fetchChangedReadFlags(c, 0)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(flags) == int(sel.NumMessages) {
+			for uid := range flags {
+				present[uid] = struct{}{}
+			}
+			return present, flags, nil
+		}
+		// Mail arrived or vanished between EXAMINE and FETCH. Ask the
+		// server for authoritative membership before dropping cached rows.
+	} else if sel.HighestModSeq > previous {
+		flags, err = fetchChangedReadFlags(c, previous)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	var opts *imap.SearchOptions
+	if c.Caps().Has(imap.CapESearch) {
+		opts = &imap.SearchOptions{ReturnAll: true}
+	}
+	search, err := c.UIDSearch(&imap.SearchCriteria{}, opts).Wait()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, uid := range search.AllUIDs() {
+		present[uint32(uid)] = struct{}{}
+	}
+	return present, flags, nil
 }
 
 // fetchEmailsByUID fetches headers of the given UIDs in chunks.
@@ -228,6 +248,9 @@ func fetchChangedReadFlags(c *imapclient.Client, modSeq uint64) (map[uint32]bool
 	}
 	flags := make(map[uint32]bool, len(msgs))
 	for _, msg := range msgs {
+		if msg.UID == 0 {
+			continue
+		}
 		flags[uint32(msg.UID)] = hasSeenFlag(msg.Flags)
 	}
 	return flags, nil

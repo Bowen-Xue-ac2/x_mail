@@ -170,6 +170,7 @@ func (m *mailHost) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, c
 	}
 	_, locked := m.base.current.(*tui.PasswordPrompt)
+	locked = locked || m.base.batch != nil
 	if !locked && m.rail.TaskInput(msg, m.width, m.height, nil) {
 		return m, nil
 	}
