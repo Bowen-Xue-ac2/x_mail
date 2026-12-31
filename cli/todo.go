@@ -66,7 +66,7 @@ func (s *taskOutput) execute(args []string) error {
 }
 func RunTodo(args []string) error {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(Out, "x_mail todo [list|add TITLE|done T01|undo|sync] · shell: todo UID [title] · inbox: Ctrl+T / F6")
+		fmt.Fprintln(Out, "x_mail todo [list|add TITLE --due tomorrow 09:00|time T01 14:30|done T01|undo|sync] · shell: todo UID [title] · inbox: Ctrl+T / F6 · F8 → e")
 		return nil
 	}
 	return (&taskOutput{Writer: Out}).execute(args)
