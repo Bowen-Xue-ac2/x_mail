@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/Bowen-Xue-ac2/x_work/desk"
 	"github.com/Bowen-Xue-ac2/x_work/todo"
+	"github.com/Bowen-Xue-ac2/x_work/transfer"
 	"github.com/floatpane/matcha/backend"
 	"io"
 	"maps"
@@ -17,6 +18,7 @@ import (
 
 type taskOutput struct {
 	io.Writer
+	upload          *mailPreview
 	panel           *desk.Shell
 	titles          map[string]string
 	account, folder string
@@ -98,11 +100,17 @@ func (s *taskOutput) interactive(run func(string, []string) error) error {
 		}, run, nil)
 	}
 	p.Complete = func(head, word string) []string {
-		values := []string{"fetch", "list", "refresh", "todo", "help", "exit"}
+		if strings.HasPrefix(head, "download ") && strings.HasSuffix(head, "--out ") {
+			return transfer.Paths(word, true)
+		}
+		if strings.HasPrefix(head, "upload ") && (head == "upload " || strings.HasSuffix(head, "--attach ")) && !strings.HasPrefix(word, "-") {
+			return transfer.Paths(word, false)
+		}
+		values := []string{"fetch", "list", "refresh", "files", "download", "upload", "cancel", "todo", "help", "exit"}
 		if head == "todo " {
 			values = []string{"add", "sync", "done", "undo", "list"}
 		} else if head != "" {
-			values = []string{"INBOX", "--from", "--limit", "--offset", "--cached"}
+			values = fileOptions(head, []string{"INBOX", "--from", "--limit", "--offset", "--cached"})
 		}
 		out := []string{}
 		for _, v := range values {

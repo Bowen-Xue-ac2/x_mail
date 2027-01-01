@@ -16,6 +16,7 @@ import (
 	"uuid"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/Bowen-Xue-ac2/x_work/transfer"
 	calendar "github.com/floatpane/go-icalendar"
 	mailpatch "github.com/floatpane/go-mailpatch"
 	patchapply "github.com/floatpane/go-patchapply"
@@ -310,6 +311,11 @@ func RunSendCLI(args []string, exitFn func(int)) {
 		return
 	}
 
+	if fs.NArg() != 0 {
+		log.Println("Unexpected arguments. Use --attach once per file.")
+		exitFn(1)
+		return
+	}
 	if *to == "" || *subject == "" {
 		log.Println("Error: --to and --subject are required")
 		fs.Usage()
@@ -364,14 +370,16 @@ func RunSendCLI(args []string, exitFn func(int)) {
 	htmlBody := MarkdownToHTML([]byte(emailBody))
 
 	attachMap := make(map[string][]byte)
-	for _, attachPath := range attachments {
-		fileData, err := os.ReadFile(attachPath)
+	if len(attachments) > 0 {
+		files, err := transfer.Read(attachments, transfer.Limit)
 		if err != nil {
-			log.Printf("Error reading attachment %s: %v", attachPath, err)
+			log.Printf("Error reading attachments: %v", err)
 			exitFn(1)
 			return
 		}
-		attachMap[filepath.Base(attachPath)] = fileData
+		for _, file := range files {
+			attachMap[file.Name] = file.Data
+		}
 	}
 
 	recipients := SplitEmails(*to)

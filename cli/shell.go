@@ -9,10 +9,11 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Bowen-Xue-ac2/x_work/transfer"
 	"golang.org/x/term"
 )
 
-const shellUsage = "x_mail shell  ·  fetch [folder] [--cached] [--limit N] [--offset N]  ·  refresh [folder]  ·  todo UID [title]  ·  exit"
+const shellUsage = "x_mail shell  ·  fetch [folder] [--cached] [--limit N] [--offset N]  ·  refresh [folder]  ·  todo UID [title]  ·  exit\n" + fileUsage
 
 // RunShell keeps the mailbox and task commands separate from the inbox.
 // No configuration, daemon, or account is touched until a mailbox command runs.
@@ -29,9 +30,19 @@ func RunShell(args []string) error {
 	Out = session
 	defer func() { Out = previous }()
 	run := func(command string, args []string) error {
+		if command != "upload" {
+			session.upload = nil
+		}
 		switch command {
+		case "cancel":
+			fprintln(Out, "Attachment preview cleared")
+			return nil
 		case "todo":
 			return session.execute(args)
+		case "files", "attachments", "download":
+			return mailFiles(command == "download", args, session)
+		case "upload":
+			return uploadMail(args, session)
 		case "list":
 			return RunList(args)
 		case "fetch":
@@ -42,7 +53,7 @@ func RunShell(args []string) error {
 			fprintln(Out, shellUsage)
 			return nil
 		default:
-			return errors.New("try fetch, list, refresh, help or exit")
+			return errors.New("try fetch, files, download, upload, todo, help or exit")
 		}
 	}
 	fd := int(os.Stdin.Fd())
@@ -89,12 +100,13 @@ func completeMailbox(line string, pos int, key rune) (string, int, bool) {
 		return "", 0, false
 	}
 	start := strings.LastIndexByte(line, ' ') + 1
-	choices := []string{"fetch", "list", "refresh", "todo", "help", "exit"}
+	choices := []string{"fetch", "list", "refresh", "files", "download", "upload", "todo", "help", "exit"}
 	if start > 0 {
 		choices = []string{"INBOX", "--from", "--json", "--help"}
 		if !strings.HasPrefix(line, "refresh ") {
 			choices = append(choices, "--limit", "--offset", "--cached")
 		}
+		choices = fileOptions(line, choices)
 	}
 	match := ""
 	for _, s := range choices {
@@ -133,6 +145,9 @@ func shellLoop(read func() (string, error), run func(string, []string) error, st
 		r.Comma = ' '
 		r.TrimLeadingSpace = true
 		args, err := r.Read()
+		if command, _, _ := strings.Cut(line, " "); command == "files" || command == "attachments" || command == "download" || command == "upload" {
+			args, err = transfer.Words(line)
+		}
 		if err == nil && len(args) > 0 {
 			err = run(args[0], args[1:])
 		}

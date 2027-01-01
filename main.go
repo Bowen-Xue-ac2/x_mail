@@ -238,6 +238,10 @@ func runMailSubcommand(args []string) {
 		"shell":       matchaCli.RunShell,
 		"todo":        matchaCli.RunTodo,
 		"read":        matchaCli.RunRead,
+		"files":       matchaCli.RunFiles,
+		"attachments": matchaCli.RunFiles,
+		"download":    matchaCli.RunDownload,
+		"upload":      matchaCli.RunUpload,
 		"search":      matchaCli.RunSearch,
 		"archive":     runManage,
 		"delete":      runManage,
@@ -492,7 +496,12 @@ Commands:
   folders          List the folders of an account
   list, fetch      Show messages with --limit, --offset or --cached (default 50)
   refresh          Sync a folder and report message and unread counts
-  shell            Quick read-only prompt for fetch, list and refresh
+  shell            Interactive mail, attachments and Todoist
+  files            List attachments by message UID (files INBOX 42)
+  download         Save parts (download INBOX 42 all --out DIR)
+  upload           Preview files (upload FILE --to ADDRESS) or send with --apply
+                   send --attach FILE --attach FILE sends directly
+  todo             Open the shared Todoist list
   read             Print one message
   search           Search a folder
   archive          Archive messages

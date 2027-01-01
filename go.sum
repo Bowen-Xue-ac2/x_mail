@@ -18,6 +18,8 @@ github.com/Bowen-Xue-ac2/x_work v0.0.0-20261225011507-3cf6edcf6d48 h1:U9+4atQlaR
 github.com/Bowen-Xue-ac2/x_work v0.0.0-20261225011507-3cf6edcf6d48/go.mod h1:rIPCgBRil60Z0nFBZJL+GlG4+QfxugYvknnd2VTukY4=
 github.com/Bowen-Xue-ac2/x_work v0.0.0-20261231052704-8b9d11d99985 h1:zFV8blTo9D+a591TVZpns0opvhsKhxcAsGzYvlvIous=
 github.com/Bowen-Xue-ac2/x_work v0.0.0-20261231052704-8b9d11d99985/go.mod h1:rIPCgBRil60Z0nFBZJL+GlG4+QfxugYvknnd2VTukY4=
+github.com/Bowen-Xue-ac2/x_work v0.0.0-20270101131919-c54d9cf0471d h1:DxpU0eIhPKi/CTtjyNB0ouiFRINyr4Z0+NBX0aNceTc=
+github.com/Bowen-Xue-ac2/x_work v0.0.0-20270101131919-c54d9cf0471d/go.mod h1:rIPCgBRil60Z0nFBZJL+GlG4+QfxugYvknnd2VTukY4=
 github.com/MakeNowJust/heredoc v1.0.0 h1:cXCdzVdstXyiTqTvfqk9SDHpKNjxuom+DOlyEeQ4pzQ=
 github.com/MakeNowJust/heredoc v1.0.0/go.mod h1:mG5amYoWBHf8vpLOuehzbGGw0EHxpZZ6lCpQ4fNJ8LE=
 github.com/ProtonMail/go-crypto v0.0.0-20230923063757-afb1ddc0824c/go.mod h1:EjAoLdwvbIOoOQr3ihjnSoLZRtE8azugULFRteWMNc0=
